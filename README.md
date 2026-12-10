@@ -1,5 +1,11 @@
 # Finger Pinch LED Controller
 
+## Review the project
+
+**Review a pinch gesture from camera to LED.** Start with the circuit diagram. In a bench demonstration, pinch and release in view of the webcam and compare the physical LED state with the tracked gesture.
+
+[Wiring](Circuit%20diagram.jpeg) · [Python tracking](finger_control.py) · [Arduino sketch](fingerdetection.ino)
+
 A webcam-based gesture controller that lets you turn a physical LED on or off by pinching your thumb and index finger together. Hand tracking is done on the computer with MediaPipe; the resulting on/off signal is sent to an ESP32 over USB serial, which drives the LED.
 
 ## How it works
