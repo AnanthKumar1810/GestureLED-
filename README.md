@@ -57,7 +57,7 @@ Step by step:
 
 ```
 .
-├── finger_control_hub.py     # main script — capture, detect, decide, send
+├── finger_control.py     # main script — capture, detect, decide, send
 ├── requirements.txt          # opencv-python, mediapipe, pyserial
 ├── LICENSE
 ├── .gitignore
@@ -66,7 +66,7 @@ Step by step:
 
 ## Code walkthrough
 
-`finger_control_hub.py` is organized into these sections, in order:
+`finger_control.py` is organized into these sections, in order:
 
 **1. Dependency check** — imports `cv2`, `mediapipe`, and `serial` inside `try/except` blocks. If any are missing, it prints the exact `pip install` command needed and exits, instead of crashing with a raw traceback.
 
@@ -119,7 +119,7 @@ void loop() {
 }
 ```
 
-Find the ESP32's serial port (Windows: Device Manager → Ports; macOS: `ls /dev/tty.*`; Linux: `ls /dev/ttyUSB*`) and set it in `finger_control_hub.py`.
+Find the ESP32's serial port (Windows: Device Manager → Ports; macOS: `ls /dev/tty.*`; Linux: `ls /dev/ttyUSB*`) and set the GESTURE_SERIAL_PORT environment variable before launching.
 
 ## Configuration
 
@@ -134,7 +134,7 @@ Find the ESP32's serial port (Windows: Device Manager → Ports; macOS: `ls /dev
 ## Usage
 
 ```bash
-python finger_control_hub.py
+python finger_control.py
 ```
 
 Press `q` in the video window to quit.
