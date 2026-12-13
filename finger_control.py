@@ -32,6 +32,7 @@ if _missing:
 
 import math
 import time
+import os
 import urllib.request
 
 from mediapipe.tasks import python as mp_python
@@ -40,7 +41,7 @@ from mediapipe.tasks.python import vision as mp_vision
 # ==========================================
 # CONFIGURATION
 # ⚠️ UPDATE THIS PORT TO MATCH YOUR ESP32!
-SERIAL_PORT = 'COM5'
+SERIAL_PORT = os.getenv("GESTURE_SERIAL_PORT", "COM5")
 BAUD_RATE = 9600
 THRESHOLD = 60  # Distance threshold for pinch sensitivity
 # ==========================================
@@ -92,76 +93,87 @@ landmarker = mp_vision.HandLandmarker.create_from_options(options)
 cap = cv2.VideoCapture(0)
 if not cap.isOpened():
     print("❌ Could not open webcam. Check that it's connected and not in use by another app.")
+    landmarker.close()
+    if esp32:
+        esp32.close()
     sys.exit(1)
 
 print("\n--- System Running ---")
 print("Press 'q' in the video window to quit.")
 
-start_time = time.time()
+start_time = time.monotonic_ns()
+frame_timestamp_ms = -1
+previous = None
 
-while cap.isOpened():
-    success, img = cap.read()
-    if not success:
-        continue
+try:
+    while cap.isOpened():
+        success, img = cap.read()
+        if not success:
+            print("Camera stream lost. Stopping capture.")
+            break
 
-    # Flip horizontally for a natural mirror view
-    img = cv2.flip(img, 1)
-    h, w, c = img.shape
+        # Flip horizontally for a natural mirror view
+        img = cv2.flip(img, 1)
+        h, w, c = img.shape
 
-    # Convert BGR to RGB for MediaPipe
-    img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=img_rgb)
+        # Convert BGR to RGB for MediaPipe
+        img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=img_rgb)
 
-    # Timestamp must be increasing for VIDEO mode
-    frame_timestamp_ms = int((time.time() - start_time) * 1000)
-    result = landmarker.detect_for_video(mp_image, frame_timestamp_ms)
+        # Timestamp must be increasing for VIDEO mode
+        frame_timestamp_ms = max(frame_timestamp_ms + 1, (time.monotonic_ns() - start_time) // 1_000_000)
+        result = landmarker.detect_for_video(mp_image, frame_timestamp_ms)
 
-    if result.hand_landmarks:
-        for hand_lms in result.hand_landmarks:
-            # Draw a small dot for every landmark (simple skeleton view)
-            for lm in hand_lms:
-                cv2.circle(img, (int(lm.x * w), int(lm.y * h)), 3, (200, 200, 200), cv2.FILLED)
+        command = '0'
+        if result.hand_landmarks:
+            for hand_lms in result.hand_landmarks:
+                # Draw a small dot for every landmark (simple skeleton view)
+                for lm in hand_lms:
+                    cv2.circle(img, (int(lm.x * w), int(lm.y * h)), 3, (200, 200, 200), cv2.FILLED)
 
-            # Get positions of Thumb tip (4) and Index tip (8)
-            thumb = hand_lms[4]
-            index = hand_lms[8]
+                # Get positions of Thumb tip (4) and Index tip (8)
+                thumb = hand_lms[4]
+                index = hand_lms[8]
 
-            # Convert normalized coordinates to pixels
-            x1, y1 = int(thumb.x * w), int(thumb.y * h)
-            x2, y2 = int(index.x * w), int(index.y * h)
+                # Convert normalized coordinates to pixels
+                x1, y1 = int(thumb.x * w), int(thumb.y * h)
+                x2, y2 = int(index.x * w), int(index.y * h)
 
-            # Draw circles on fingertips
-            cv2.circle(img, (x1, y1), 8, (255, 0, 255), cv2.FILLED)
-            cv2.circle(img, (x2, y2), 8, (255, 0, 255), cv2.FILLED)
-            cv2.line(img, (x1, y1), (x2, y2), (255, 255, 0), 2)
+                # Draw circles on fingertips
+                cv2.circle(img, (x1, y1), 8, (255, 0, 255), cv2.FILLED)
+                cv2.circle(img, (x2, y2), 8, (255, 0, 255), cv2.FILLED)
+                cv2.line(img, (x1, y1), (x2, y2), (255, 255, 0), 2)
 
-            # Calculate the Euclidean distance between fingertips
-            distance = math.hypot(x2 - x1, y2 - y1)
+                # Calculate the Euclidean distance between fingertips
+                distance = math.hypot(x2 - x1, y2 - y1)
 
-            # Check threshold and set command
-            if distance < THRESHOLD:
-                command = '1'
-                display_text = f"LED: ON (Dist: {int(distance)})"
-                text_color = (0, 255, 0)
-            else:
-                command = '0'
-                display_text = f"LED: OFF (Dist: {int(distance)})"
-                text_color = (0, 0, 255)
+                # Check threshold and set command
+                if distance < THRESHOLD:
+                    command = '1'
+                    display_text = f"LED: ON (Dist: {int(distance)})"
+                    text_color = (0, 255, 0)
+                else:
+                    command = '0'
+                    display_text = f"LED: OFF (Dist: {int(distance)})"
+                    text_color = (0, 0, 255)
 
-            # Send data to ESP32
-            if esp32:
-                esp32.write(command.encode())
+                # Show status on screen
+                cv2.putText(img, display_text, (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1, text_color, 2)
 
-            # Show status on screen
-            cv2.putText(img, display_text, (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1, text_color, 2)
+        if esp32 and command != previous:
+            esp32.write(command.encode())
+            previous = command
 
-    cv2.imshow("Finger Control Hub", img)
+        cv2.imshow("Finger Control Hub", img)
 
-    if cv2.waitKey(1) & 0xFF == ord('q'):
-        break
-
-cap.release()
-cv2.destroyAllWindows()
-landmarker.close()
-if esp32:
-    esp32.close()
+        if cv2.waitKey(1) & 0xFF == ord('q'):
+            break
+finally:
+    cap.release()
+    cv2.destroyAllWindows()
+    landmarker.close()
+    if esp32:
+        try:
+            esp32.write(b'0')
+        finally:
+            esp32.close()
