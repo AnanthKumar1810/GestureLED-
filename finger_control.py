@@ -32,7 +32,6 @@ if _missing:
 
 import math
 import time
-import os
 import urllib.request
 
 from mediapipe.tasks import python as mp_python
